@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Peraturan Makmal Komputer</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+    <style>
+        body {
+            text-align: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #e0f2fe;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+        }
+
+        h2 { color: #0284c7; }
+
+        /* Mirrored Camera display */
+        #video-container {
+            position: relative;
+            display: inline-block;
+        }
+
+        video {
+            width: 400px;
+            border: 5px solid #fff;
+            border-radius: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            /* Mirror the video */
+            transform: scaleX(-1);
+        }
+
+        .controls-overlay {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        #question {
+            font-size: 24px;
+            margin: 20px auto;
+            padding: 15px;
+            background: white;
+            max-width: 600px;
+            border-radius: 15px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+
+        #feedback {
+            font-size: 22px;
+            height: 80px;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 18px;
+            background-color: #0ea5e9;
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        button:hover { background-color: #0284c7; }
+
+        .hint { color: #64748b; font-size: 14px; margin-top: 5px; }
+    </style>
+</head>
+
+<body>
+
+    <h2>🎮 Game Peraturan Makmal Komputer</h2>
+    <p class="hint">Condong kepala ke <b>Kanan (Betul)</b> atau <b>Kiri (Salah)</b></p>
+
+    <div id="question">Tekan butang di bawah untuk mula</div>
+
+    <div id="video-container">
+        <video id="video" autoplay playsinline></video>
+        <div class="controls-overlay">
+            <span style="color: #ef4444;">⬅️ SALAH</span>
+            <span style="color: #22c55e;">BETUL ➡️</span>
+        </div>
+    </div>
+
+    <div id="feedback"></div>
+
+    <br>
+    <button id="startBtn" onclick="startGame()">Mula Game</button>
+
+    <script>
+        const questions = [
+            { text: "Tidak berlari di dalam makmal", correct: true, explanation: "Betul! Berlari boleh menyebabkan kemalangan." },
+            { text: "Makan dan minum dalam makmal", correct: false, explanation: "Salah! Air boleh tumpah pada peralatan elektrik." },
+            { text: "Tidak sentuh wayar elektrik", correct: true, explanation: "Betul! Elakkan risiko renjatan elektrik." },
+            { text: "Boleh bergaduh dalam makmal", correct: false, explanation: "Salah! Kita mesti sentiasa berdisiplin." },
+            { text: "Ubah kedudukan perkakasan tanpa izin", correct: false, explanation: "Salah! Jangan ubah susunan tanpa izin guru." }
+        ];
+
+        let currentIndex = 0;
+        let gameActive = false;
+        let canTilt = true; // Prevents multiple triggers
+
+        function showQuestion() {
+            document.getElementById("question").innerText = `Soalan: ${questions[currentIndex].text}`;
+            document.getElementById("feedback").innerHTML = "";
+            canTilt = true;
+        }
+
+        function checkAnswer(userChoice) {
+            if (!gameActive || !canTilt) return;
+
+            canTilt = false; // Lock tilting until next question
+            const correct = questions[currentIndex].correct;
+
+            if (userChoice === correct) {
+                document.getElementById("feedback").innerHTML = 
+                    `<span style="color:green">😄 Betul!</span><br><small>${questions[currentIndex].explanation}</small>`;
+            } else {
+                document.getElementById("feedback").innerHTML = 
+                    `<span style="color:red">😢 Salah!</span><br><small>${questions[currentIndex].explanation}</small>`;
+            }
+
+            // Wait 3 seconds then next question
+            setTimeout(() => {
+                currentIndex = (currentIndex + 1) % questions.length;
+                showQuestion();
+            }, 3500);
+        }
+
+        function startGame() {
+            currentIndex = 0;
+            gameActive = true;
+            document.getElementById("startBtn").style.display = "none";
+            showQuestion();
+        }
+
+        // --- MediaPipe Logic ---
+        const videoElement = document.getElementById('video');
+        const faceMesh = new FaceMesh({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+        });
+
+        faceMesh.setOptions({
+            maxNumFaces: 1,
+            refineLandmarks: true,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        faceMesh.onResults(results => {
+            if (!results.multiFaceLandmarks.length || !gameActive || !canTilt) return;
+
+            const landmarks = results.multiFaceLandmarks[0];
+            
+            // Note: Since we use FaceMesh, we compare eye height
+            // Landmark 33: Left Eye outer, Landmark 263: Right Eye outer
+            const leftEye = landmarks[33];
+            const rightEye = landmarks[263];
+
+            const diff = rightEye.y - leftEye.y;
+            const threshold = 0.04; 
+
+            // Logic is inverted because camera is mirrored
+            if (diff > threshold) {
+                checkAnswer(false); // Tilt Left (user's perspective)
+            } else if (diff < -threshold) {
+                checkAnswer(true);  // Tilt Right (user's perspective)
+            }
+        });
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await faceMesh.send({ image: videoElement });
+            },
+            width: 640,
+            height: 480
+        });
+        camera.start();
+    </script>
+</body>
+</html>
